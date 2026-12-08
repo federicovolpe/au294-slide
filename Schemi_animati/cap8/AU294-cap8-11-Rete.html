@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Automatizzare la configurazione di rete</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  color-scheme: dark;
+  --bg:#14171B; --stage:#181B20; --card:#1F2329; --code:#101317; --line:#3A3D42;
+  --fg:#ECEFF3; --fg2:#C9CDD3; --grey:#A9AEB5;
+  --red:#EE0000; --green:#5BC25B; --amber:#F2A33A; --blue:#4DA3FF; --redt:#FF5C5C;
+  --sans:"Red Hat Text","Red Hat Display","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"Source Code Pro","SFMono-Regular",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.4}
+.wrap{max-width:1180px;margin:0 auto;
+  padding-block:14px 18px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));}
+.kicker{display:flex;align-items:center;gap:10px;color:var(--grey);font-size:14px;letter-spacing:.02em}
+.kicker .dot{width:10px;height:10px;border-radius:50%;background:var(--red);flex:none}
+h1{margin:4px 0 10px;font-size:clamp(20px,3.2vw,30px);font-weight:700;line-height:1.2;min-height:1.2em}
+h1 .n{color:var(--red);margin-right:.35em}
+.stage{background:var(--stage);border:1px solid var(--line);border-radius:16px;padding:6px;overflow:hidden}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--sans)}
+svg .mono{font-family:var(--mono)}
+.cap{margin:12px auto 6px;text-align:center;font-size:clamp(16px,2.3vw,22px);font-weight:600;min-height:1.5em;
+  transition:opacity .35s ease}
+.cap.fade{opacity:0}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;margin-top:6px}
+.btn{font:inherit;font-size:15px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:8px 14px;cursor:pointer;min-height:40px}
+.btn:hover{border-color:var(--grey)}
+.btn:focus-visible,.sdot:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.steps{display:flex;gap:6px;align-items:center}
+.steps i{display:block;width:22px;height:6px;border-radius:3px;background:var(--line);transition:background .3s}
+.steps i.done{background:var(--grey)}
+.steps i.cur{background:var(--red)}
+.scenes{display:flex;gap:6px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.sdot{font:inherit;font-size:14px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+  background:var(--card);color:var(--grey);cursor:pointer}
+.sdot[aria-current="step"]{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+footer{margin-top:14px;text-align:center;color:var(--grey);font-size:12.5px}
+kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+
+/* ---- motore dei passi ---- */
+.scene{display:none}
+.scene.cur{display:inline}
+.st{transition:opacity .55s ease, transform .8s cubic-bezier(.4,0,.2,1), filter .4s}
+.st.dim{opacity:.25}
+.st.off{opacity:0;pointer-events:none}
+.ar:not(.dsh) .ln{stroke-dasharray:1;stroke-dashoffset:0;transition:stroke-dashoffset .8s ease}
+.ar.off:not(.dsh) .ln{stroke-dashoffset:1}
+.ar .hd{transition:opacity .3s ease .55s}
+.ar.off .hd{opacity:0;transition-delay:0s}
+.ar.dsh.on .ln{animation:march 1s linear infinite}
+.pk{transition:opacity .3s ease, transform 1.1s cubic-bezier(.45,0,.25,1)}
+.hl{filter:drop-shadow(0 0 9px rgba(242,163,58,.7))}
+.hl > .frame{stroke:var(--amber);stroke-width:3.5;animation:pulse 1.1s ease-in-out 3}
+.hl image[data-i="ricarica"]{transform-box:fill-box;transform-origin:center;animation:spin 1.1s linear 2}
+.track{fill:#3A3D42;stroke:var(--line);transition:fill .5s ease}
+.track.is-on{fill:var(--green)}
+.knob{fill:#fff}
+.notr .st,.notr .st *{transition:none!important}
+@keyframes pulse{50%{stroke-opacity:.35}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes march{to{stroke-dashoffset:-28}}
+@media (prefers-reduced-motion: reduce){
+  .st,.st *,.cap{transition:none!important;animation:none!important}
+}
+@media (max-width:520px){
+  .btn{padding:7px 10px;font-size:14px}
+  .steps i{width:14px}
+  .hint{display:none}
+}
+.rot{display:none;margin:8px 0 0;text-align:center;color:var(--amber);font-size:13px}
+@media (max-width:520px) and (orientation:portrait){.rot{display:block}.stage{padding:2px}}
+/*vita-schemi*/
+@keyframes vbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+@keyframes vflow{to{stroke-dashoffset:var(--vper)}}
+.scene.cur .st.on image.ic{animation:vbob 4.4s ease-in-out infinite}
+.scene.cur .st.on image.ic:nth-of-type(2n){animation-duration:5.2s;animation-delay:-1.7s}
+.scene.cur .st.on image.ic:nth-of-type(3n){animation-duration:3.9s;animation-delay:-.8s}
+.hl > .frame{animation:pulse 1.8s ease-in-out infinite}
+.flow{opacity:0;transition:opacity .5s ease 1s;pointer-events:none}
+.ar.on .flow{opacity:.9;animation:vflow 1.6s linear infinite}
+@media (prefers-reduced-motion: reduce){.scene.cur .st.on image.ic,.hl > .frame,.ar.on .flow{animation:none!important}.flow{display:none}}
+/*miniature-schemi*/
+#auto,footer{display:none!important}
+.wrap{max-width:none;padding-block:8px 8px;padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+h1{margin:2px 0 6px}
+.stage{padding:4px}
+.stage svg{width:min(100%,max(560px,calc((100vh - 255px) * 1.852)));margin:0 auto}
+.cap{margin:6px auto 2px;min-height:1.3em}
+.ctrl{margin-top:2px;gap:6px 14px}
+.scenes{margin-top:6px}
+.sdot{width:30px;height:30px}
+.ctrl{align-items:center}
+.thumb{font:inherit;background:none;border:0;padding:0;cursor:pointer;opacity:.7;transition:opacity .2s;width:clamp(110px,9vw,150px);flex:none}
+.thumb:hover,.thumb:focus-visible{opacity:1}
+.thumb:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:10px}
+.thumb[hidden]{display:block!important;visibility:hidden}
+.thumb .tv{display:block;background:var(--stage);border:1px solid var(--line);border-radius:8px;padding:2px;overflow:hidden}
+.thumb svg{display:block;width:100%;height:auto;pointer-events:none}
+.thumb svg *{animation:none!important;transition:none!important}
+.ctrl .tp{order:-2}.ctrl .tn{order:2}
+@media (max-width:700px){.ctrl .tp{order:5}.ctrl .tn{order:6}.thumb{width:40vw}}
+/*evidenzia-comandi*/
+.cm-bin{fill:#C792EA!important;font-weight:700}
+.cm-sub{fill:#7EE787!important;font-weight:700}
+.cm-opt{fill:#4DC4FF!important}
+.cm-arg{fill:#FFD479!important}
+.cm-dim{fill:#7D838C!important}
+</style>
+
+</head><body>
+<main class="wrap">
+  <div class="kicker"><span class="dot"></span>AU294 · 8.11 · Automating Network Configuration Tasks</div>
+  <h1 id="title"><span class="n" id="snum">1</span><span id="stitle"></span></h1>
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 1000 540" role="img" aria-labelledby="title cap">
+<g class="scene" data-scene="1"><g class="st " data-f="1" data-t="1" data-delay="0.0"><image class="ic" data-i="srv" x="53.4" y="105" width="33.2" height="50"/><text x="70" y="170" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv01</text></g><g class="st " data-f="1" data-t="1" data-delay="0.05"><image class="ic" data-i="srv" x="243.4" y="105" width="33.2" height="50"/><text x="260" y="170" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv02</text></g><g class="st " data-f="1" data-t="1" data-delay="0.1"><image class="ic" data-i="srv" x="433.4" y="105" width="33.2" height="50"/><text x="450" y="170" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv03</text></g><g class="st " data-f="1" data-t="1" data-delay="0.15000000000000002"><image class="ic" data-i="srv" x="623.4" y="105" width="33.2" height="50"/><text x="640" y="170" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv04</text></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><image class="ic" data-i="srv" x="813.4" y="105" width="33.2" height="50"/><text x="830" y="170" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv05</text></g><g class="st " data-f="1" data-t="1" data-delay="0.25"><image class="ic" data-i="srv" x="53.4" y="215" width="33.2" height="50"/><text x="70" y="280" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv06</text></g><g class="st " data-f="1" data-t="1" data-delay="0.30000000000000004"><image class="ic" data-i="srv" x="243.4" y="215" width="33.2" height="50"/><text x="260" y="280" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv07</text></g><g class="st " data-f="1" data-t="1" data-delay="0.35000000000000003"><image class="ic" data-i="srv" x="433.4" y="215" width="33.2" height="50"/><text x="450" y="280" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv08</text></g><g class="st " data-f="1" data-t="1" data-delay="0.4"><image class="ic" data-i="srv" x="623.4" y="215" width="33.2" height="50"/><text x="640" y="280" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv09</text></g><g class="st " data-f="1" data-t="1" data-delay="0.45"><image class="ic" data-i="srv" x="813.4" y="215" width="33.2" height="50"/><text x="830" y="280" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv10</text></g><g class="st " data-f="1" data-t="1" data-delay="0.5"><image class="ic" data-i="srv" x="53.4" y="325" width="33.2" height="50"/><text x="70" y="390" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv11</text></g><g class="st " data-f="1" data-t="1" data-delay="0.55"><image class="ic" data-i="srv" x="243.4" y="325" width="33.2" height="50"/><text x="260" y="390" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv12</text></g><g class="st " data-f="1" data-t="1" data-delay="0.6000000000000001"><image class="ic" data-i="srv" x="433.4" y="325" width="33.2" height="50"/><text x="450" y="390" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv13</text></g><g class="st " data-f="1" data-t="1" data-delay="0.65"><image class="ic" data-i="srv" x="623.4" y="325" width="33.2" height="50"/><text x="640" y="390" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv14</text></g><g class="st " data-f="1" data-t="1" data-delay="0.7000000000000001"><image class="ic" data-i="srv" x="813.4" y="325" width="33.2" height="50"/><text x="830" y="390" font-size="10" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">srv15</text></g><g class="st " data-f="1" data-t="1" data-delay="1.4"><rect class="frame" x="120" y="440" width="760" height="40" rx="20" fill="#2B1A1C" stroke="var(--red)" stroke-width="2"/><text x="500" y="465.4" font-size="15" fill="#FFB3B3" text-anchor="middle" font-weight="700">IP statico, hostname, firewall, DNS: a mano, un server alla volta</text></g><g class="st " data-f="2" data-t="2"><image class="ic" data-i="rh" x="80.3" y="70" width="79.5" height="60"/><text x="180" y="108" font-size="17" fill="var(--fg)" text-anchor="start" font-weight="800" class="mono" xml:space="preserve">redhat.rhel_system_roles.network</text></g><g class="st " data-f="2" data-t="2" data-delay="0.6"><rect class="frame" x="30" y="193" width="440" height="54" rx="27" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="250" y="226.1" font-size="17" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">network_provider: nm</text><rect class="frame" x="30" y="255" width="440" height="70" rx="35" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="250" y="294.3" font-size="12" fill="#FFD9A0" text-anchor="middle" font-weight="700">unico supportato su RHEL 10: initscripts è stato rimosso da RHEL 9 in poi</text></g><g class="st " data-f="2" data-t="2" data-delay="1.2"><rect class="" x="520" y="190" width="460" height="139" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="1.4"><text x="534" y="215.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">network_connections:</text></g><g class="st " data-f="2" data-t="2" data-delay="1.65"><text x="534" y="235" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  <tspan class="cm-arg">- </tspan><tspan class="cm-arg">name: </tspan><tspan class="cm-arg">ens4</tspan></text></g><g class="st " data-f="2" data-t="2" data-delay="1.9"><text x="534" y="254.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    type: ethernet</text></g><g class="st " data-f="2" data-t="2" data-delay="2.15"><text x="534" y="274" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    ip:</text></g><g class="st " data-f="2" data-t="2" data-delay="2.4"><text x="534" y="293.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">      address:</text></g><g class="st " data-f="2" data-t="2" data-delay="2.65"><text x="534" y="313" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">        <tspan class="cm-arg">- </tspan><tspan class="cm-arg">172.25.250.30/24</tspan></text></g><g class="st " data-f="2" data-t="2" data-delay="2.0"><rect class="frame" x="120" y="422" width="760" height="36" rx="18" fill="var(--card)" stroke="var(--line)" stroke-width="2"/><text x="500" y="444.7" font-size="13" fill="var(--fg2)" text-anchor="middle" font-weight="700">Ethernet, bridge, bond, team, VLAN, MACVLAN, InfiniBand, wireless</text></g><g class="st " data-f="3" data-t="3" data-delay="0.0"><rect class="frame" x="45" y="60" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="190" y="84.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">name</text><text x="190" y="118" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">profilo di connessione (connection.id)</text></g><g class="st " data-f="3" data-t="3" data-delay="0.25"><rect class="frame" x="545" y="60" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="690" y="84.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">type</text><text x="690" y="118" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">ethernet, bridge, bond, team, vlan…</text></g><g class="st " data-f="3" data-t="3" data-delay="0.5"><rect class="frame" x="45" y="130" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="190" y="154.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">state</text><text x="190" y="188" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">up o down, a runtime</text></g><g class="st " data-f="3" data-t="3" data-delay="0.75"><rect class="frame" x="545" y="130" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="690" y="154.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">persistent_state</text><text x="690" y="188" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">present (default) o absent</text></g><g class="st " data-f="3" data-t="3" data-delay="1.0"><rect class="frame" x="45" y="200" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="190" y="224.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">autoconnect</text><text x="190" y="258" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">al boot (default yes)</text></g><g class="st " data-f="3" data-t="3" data-delay="1.25"><rect class="frame" x="545" y="200" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="690" y="224.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">mac · interface_name</text><text x="690" y="258" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">limita il profilo a un device</text></g><g class="st " data-f="3" data-t="3" data-delay="1.5"><rect class="frame" x="45" y="270" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="190" y="294.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">zone</text><text x="190" y="328" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">zona firewalld</text></g><g class="st " data-f="3" data-t="3" data-delay="1.75"><rect class="frame" x="545" y="270" width="290" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="690" y="294.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ip</text><text x="690" y="328" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">configurazione IP</text></g><g class="st " data-f="3" data-t="3" data-delay="2.2"><rect class="frame" x="45" y="367" width="290" height="36" rx="18" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="190" y="389.3" font-size="12" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ip: address</text></g><g class="st " data-f="3" data-t="3" data-delay="2.45"><rect class="frame" x="545" y="367" width="290" height="36" rx="18" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="690" y="389.3" font-size="12" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ip: gateway4 · gateway6</text></g><g class="st " data-f="3" data-t="3" data-delay="2.7"><rect class="frame" x="45" y="437" width="290" height="36" rx="18" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="190" y="459.3" font-size="12" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ip: dns</text></g><g class="st " data-f="3" data-t="3" data-delay="2.95"><rect class="frame" x="545" y="437" width="290" height="36" rx="18" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="690" y="459.3" font-size="12" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ip: dhcp4 · auto6</text></g><g class="st " data-f="4" data-t="4" data-delay="0"><rect class="" x="20" y="50" width="300" height="139" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="4" data-t="4" data-delay="0.2"><text x="34" y="75.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: enp1s0</text></g><g class="st " data-f="4" data-t="4" data-delay="0.45"><text x="34" y="95" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  type: ethernet</text></g><g class="st " data-f="4" data-t="4" data-delay="0.7"><text x="34" y="114.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  ip:</text></g><g class="st " data-f="4" data-t="4" data-delay="0.95"><text x="34" y="134" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    dhcp4: true</text></g><g class="st " data-f="4" data-t="4" data-delay="1.2"><text x="34" y="153.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    auto6: true</text></g><g class="st " data-f="4" data-t="4" data-delay="1.45"><text x="34" y="173" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  state: up</text></g><g class="st " data-f="4" data-t="4" data-delay="0.5"><rect class="" x="340" y="50" width="300" height="80.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="4" data-t="4" data-delay="0.7"><text x="354" y="75.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: enp1s0</text></g><g class="st " data-f="4" data-t="4" data-delay="0.95"><text x="354" y="95" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  type: ethernet</text></g><g class="st " data-f="4" data-t="4" data-delay="1.2"><text x="354" y="114.5" font-size="13" fill="#FFD9A0" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  state: down</text></g><g class="st " data-f="4" data-t="4" data-delay="1.0"><rect class="" x="660" y="50" width="320" height="100" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="4" data-t="4" data-delay="1.2"><text x="674" y="75.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: enp1s0</text></g><g class="st " data-f="4" data-t="4" data-delay="1.45"><text x="674" y="95" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  type: ethernet</text></g><g class="st " data-f="4" data-t="4" data-delay="1.7"><text x="674" y="114.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  state: down</text></g><g class="st " data-f="4" data-t="4" data-delay="1.95"><text x="674" y="134" font-size="13" fill="#FFD9A0" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  persistent_state: absent</text></g><g class="st " data-f="4" data-t="4" data-delay="1.6"><rect class="frame" x="30" y="228" width="280" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="170" y="255" font-size="14" fill="#CDEBCD" text-anchor="middle" font-weight="700">DHCP + SLAAC</text><rect class="frame" x="350" y="228" width="280" height="44" rx="22" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="490" y="255" font-size="14" fill="#FFD9A0" text-anchor="middle" font-weight="700">giù, temporaneamente</text><rect class="frame" x="680" y="228" width="280" height="44" rx="22" fill="#2B1A1C" stroke="var(--red)" stroke-width="2"/><text x="820" y="254.7" font-size="13" fill="#FFB3B3" text-anchor="middle" font-weight="700">profilo rimosso per sempre</text></g><g class="st " data-f="4" data-t="4" data-delay="2.2"><rect class="frame" x="120" y="330" width="760" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="500" y="355" font-size="14" fill="#CFE4FF" text-anchor="middle" font-weight="700">non devi usare tutte le opzioni: anche solo un IPv4 statico, o solo dhcp4</text></g></g>
+<g class="scene" data-scene="2"><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="20" y="50" width="470" height="148" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><text x="34" y="74" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve"># playbook.yml</text></g><g class="st " data-f="1" data-t="1" data-delay="0.45"><text x="34" y="92" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: NIC Configuration</text></g><g class="st " data-f="1" data-t="1" data-delay="0.7"><text x="34" y="110" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  hosts: webservers</text></g><g class="st " data-f="1" data-t="1" data-delay="0.95"><text x="34" y="128" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  tasks:</text></g><g class="st " data-f="1" data-t="1" data-delay="1.2"><text x="34" y="146" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    <tspan class="cm-arg">- </tspan><tspan class="cm-arg">name: </tspan><tspan class="cm-arg">Include </tspan><tspan class="cm-arg">the </tspan><tspan class="cm-arg">network </tspan><tspan class="cm-arg">role</tspan></text></g><g class="st " data-f="1" data-t="1" data-delay="1.45"><text x="34" y="164" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">      ansible.builtin.include_role:</text></g><g class="st " data-f="1" data-t="1" data-delay="1.7"><text x="34" y="182" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">        name: redhat.rhel_system_roles.network</text></g><g class="st " data-f="1" data-t="1" data-delay="0.6"><rect class="" x="510" y="50" width="470" height="148" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.8"><text x="524" y="74" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve"># group_vars/webservers/network.yml</text></g><g class="st " data-f="1" data-t="1" data-delay="1.05"><text x="524" y="92" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">network_connections:</text></g><g class="st " data-f="1" data-t="1" data-delay="1.3"><text x="524" y="110" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  <tspan class="cm-arg">- </tspan><tspan class="cm-arg">name: </tspan><tspan class="cm-arg">eth1</tspan></text></g><g class="st " data-f="1" data-t="1" data-delay="1.55"><text x="524" y="128" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    type: ethernet</text></g><g class="st " data-f="1" data-t="1" data-delay="1.8"><text x="524" y="146" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    ip:</text></g><g class="st " data-f="1" data-t="1" data-delay="2.05"><text x="524" y="164" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">      address:</text></g><g class="st " data-f="1" data-t="1" data-delay="2.3"><text x="524" y="182" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">        <tspan class="cm-arg">- </tspan><tspan class="cm-arg">172.25.250.30/24</tspan></text></g><g class="st " data-f="1" data-t="1" data-delay="1.6"><rect class="frame" x="30" y="268" width="440" height="44" rx="22" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="250" y="295.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">il playbook non cambia</text><rect class="frame" x="530" y="268" width="440" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="750" y="295.4" font-size="15" fill="#CDEBCD" text-anchor="middle" font-weight="700">cambia solo il file del gruppo</text></g><g class="st " data-f="1" data-t="1" data-delay="2.2"><rect class="frame" x="120" y="360" width="760" height="40" rx="20" fill="var(--card)" stroke="var(--line)" stroke-width="2"/><text x="500" y="384.3" font-size="12" fill="var(--fg2)" text-anchor="middle" font-weight="700">ansible-navigator collections -m interactive → role network → :o apre la documentazione completa</text></g><g class="st " data-f="2" data-t="2" data-delay="0.0"><rect class="frame" x="50" y="108" width="240" height="44" rx="22" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="170" y="134.3" font-size="12" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">group_vars/webservers</text><image class="ic" data-i="srv" x="148.1" y="217" width="43.9" height="66"/><text x="170" y="298" font-size="13" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">webservers</text><rect class="frame" x="50" y="322" width="240" height="36" rx="18" fill="var(--code)" stroke="var(--line)" stroke-width="2"/><text x="170" y="344.7" font-size="13" fill="var(--fg2)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">172.25.250.30/24</text></g><g class="st " data-f="2" data-t="2" data-delay="0.5"><rect class="frame" x="380" y="108" width="240" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="500" y="134.3" font-size="12" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">group_vars/dbservers</text><image class="ic" data-i="srv" x="478.1" y="217" width="43.9" height="66"/><text x="500" y="298" font-size="13" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">dbservers</text><rect class="frame" x="380" y="322" width="240" height="36" rx="18" fill="var(--code)" stroke="var(--line)" stroke-width="2"/><text x="500" y="344.7" font-size="13" fill="var(--fg2)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">172.25.250.40/24</text></g><g class="st " data-f="2" data-t="2" data-delay="1.0"><rect class="frame" x="710" y="108" width="240" height="44" rx="22" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="830" y="134.3" font-size="12" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">group_vars/lb</text><image class="ic" data-i="srv" x="808.1" y="217" width="43.9" height="66"/><text x="830" y="298" font-size="13" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">lb</text><rect class="frame" x="710" y="322" width="240" height="36" rx="18" fill="var(--code)" stroke="var(--line)" stroke-width="2"/><text x="830" y="344.7" font-size="13" fill="var(--fg2)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">172.25.250.50/24</text></g><g class="st " data-f="2" data-t="2" data-delay="1.8"><rect class="frame" x="120" y="410" width="760" height="40" rx="20" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="500" y="435.4" font-size="15" fill="#CDEBCD" text-anchor="middle" font-weight="700">lo stesso playbook produce configurazioni diverse per gruppi diversi</text></g></g>
+<g class="scene" data-scene="3"><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="20" y="70" width="520" height="85" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><text x="34" y="97" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: Change hostname</text></g><g class="st " data-f="1" data-t="1" data-delay="0.45"><text x="34" y="118" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  ansible.builtin.hostname:</text></g><g class="st " data-f="1" data-t="1" data-delay="0.7"><text x="34" y="139" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    name: managedhost1.example.com</text></g><g class="st " data-f="1" data-t="1" data-delay="0.8"><image class="ic" data-i="srv" x="733.4" y="90" width="53.2" height="80"/><text x="760" y="185" font-size="14" fill="var(--fg)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">managedhost1</text><rect class="frame" x="610" y="210" width="300" height="40" rx="20" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="760" y="234.7" font-size="13" fill="#CDEBCD" text-anchor="middle" font-weight="700">/etc/hostname aggiornato</text><circle cx="880" cy="100" r="14" fill="#17291A" stroke="var(--green)" stroke-width="2.5"/><path d="M873,100.3 L878.3,105.9 L887.3,94.4" fill="none" stroke="var(--green)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g><g class="st " data-f="1" data-t="1" data-delay="1.6"><rect class="frame" x="120" y="318" width="760" height="44" rx="22" fill="#2B1A1C" stroke="var(--red)" stroke-width="2"/><text x="500" y="345.8" font-size="16" fill="#FFB3B3" text-anchor="middle" font-weight="700">/etc/hosts non viene toccato</text><circle cx="880" cy="340" r="14" fill="#2B1A1C" stroke="var(--red)" stroke-width="2.5"/><path d="M873.4,333.4 L886.6,346.6 M886.6,333.4 L873.4,346.6" stroke="var(--red)" stroke-width="3.5" stroke-linecap="round"/></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="20" y="60" width="560" height="139" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="34" y="85.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: Update /etc/hosts with new hostname</text></g><g class="st " data-f="2" data-t="2" data-delay="0.45"><text x="34" y="105" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  ansible.builtin.lineinfile:</text></g><g class="st " data-f="2" data-t="2" data-delay="0.7"><text x="34" y="124.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    path: /etc/hosts</text></g><g class="st " data-f="2" data-t="2" data-delay="0.95"><text x="34" y="144" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    regexp: "^127.0.1.1"</text></g><g class="st " data-f="2" data-t="2" data-delay="1.2"><text x="34" y="163.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    line: "127.0.1.1 {{ inventory_hostname }}"</text></g><g class="st " data-f="2" data-t="2" data-delay="1.45"><text x="34" y="183" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    state: present</text></g><g class="st " data-f="2" data-t="2" data-delay="0.8"><rect class="frame" x="630" y="105" width="340" height="50" rx="25" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="800" y="134.7" font-size="13" fill="#CFE4FF" text-anchor="middle" font-weight="700">regexp: sostituisce la riga, idempotente</text><rect class="frame" x="630" y="185" width="340" height="50" rx="25" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="800" y="215" font-size="14" fill="#CDEBCD" text-anchor="middle" font-weight="700">il nome ora risolve in locale</text></g></g>
+<g class="scene" data-scene="4"><g class="st " data-f="1" data-t="1" data-delay="0.0"><rect class="frame" x="85" y="58" width="230" height="44" rx="22" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="200" y="85" font-size="14" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">service</text><text x="330" y="88" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">nome del servizio: http, https, smtp</text></g><g class="st " data-f="1" data-t="1" data-delay="0.3"><rect class="frame" x="85" y="124" width="230" height="44" rx="22" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="200" y="151" font-size="14" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">port</text><text x="330" y="154" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">porta/protocollo: 8080/tcp, 53/udp</text></g><g class="st " data-f="1" data-t="1" data-delay="0.6"><rect class="frame" x="85" y="190" width="230" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="200" y="217" font-size="14" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">zone</text><text x="330" y="220" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">zona (default public)</text></g><g class="st " data-f="1" data-t="1" data-delay="0.8999999999999999"><rect class="frame" x="85" y="256" width="230" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="200" y="283" font-size="14" fill="#CDEBCD" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">interface</text><text x="330" y="286" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">interfaccia da assegnare alla zona</text></g><g class="st " data-f="1" data-t="1" data-delay="1.2"><rect class="frame" x="85" y="322" width="230" height="44" rx="22" fill="var(--card)" stroke="var(--line)" stroke-width="2"/><text x="200" y="349" font-size="14" fill="var(--fg2)" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">rich_rule · source</text><text x="330" y="352" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">rich language · sorgente di rete</text></g><g class="st " data-f="1" data-t="1" data-delay="1.5"><rect class="frame" x="85" y="388" width="230" height="44" rx="22" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="200" y="415" font-size="14" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">state</text><text x="330" y="418" font-size="15" fill="var(--fg)" text-anchor="start" font-weight="700">enabled o disabled</text></g><g class="st " data-f="1" data-t="1" data-delay="2.2"><rect class="frame" x="120" y="474" width="760" height="32" rx="16" fill="var(--card)" stroke="var(--line)" stroke-width="2"/><text x="500" y="494.3" font-size="12" fill="var(--fg2)" text-anchor="middle" font-weight="700">più affidabile di command + firewall-cmd</text></g><g class="st " data-f="2" data-t="2" data-delay="0"><rect class="" x="20" y="70" width="520" height="127" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><text x="34" y="97" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: Enabling http rule</text></g><g class="st " data-f="2" data-t="2" data-delay="0.45"><text x="34" y="118" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  ansible.posix.firewalld:</text></g><g class="st " data-f="2" data-t="2" data-delay="0.7"><text x="34" y="139" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    service: http</text></g><g class="st " data-f="2" data-t="2" data-delay="0.95"><text x="34" y="160" font-size="14" fill="#FFD9A0" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    permanent: true</text></g><g class="st " data-f="2" data-t="2" data-delay="1.2"><text x="34" y="181" font-size="14" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    state: enabled</text></g><g class="st " data-f="2" data-t="2" data-delay="0.6"><rect class="frame" x="600" y="85" width="360" height="50" rx="25" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="780" y="115" font-size="14" fill="#CDEBCD" text-anchor="middle" font-weight="700">permanent: sopravvive al reboot</text><rect class="frame" x="600" y="155" width="360" height="50" rx="25" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="780" y="184.7" font-size="13" fill="#FFD9A0" text-anchor="middle" font-weight="700">ma non è detto che sia attiva ora</text></g><g class="st " data-f="2" data-t="2" data-delay="1.4"><rect class="frame" x="120" y="275" width="760" height="50" rx="25" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="500" y="305.4" font-size="15" fill="#CFE4FF" text-anchor="middle" font-weight="700">attiva subito E persistente: permanent: true + immediate: true</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="20" y="60" width="470" height="119.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.2"><text x="34" y="85.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- ansible.posix.firewalld:</text></g><g class="st " data-f="3" data-t="3" data-delay="0.45"><text x="34" y="105" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    port: 8080/tcp</text></g><g class="st " data-f="3" data-t="3" data-delay="0.7"><text x="34" y="124.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    permanent: true</text></g><g class="st " data-f="3" data-t="3" data-delay="0.95"><text x="34" y="144" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    immediate: true</text></g><g class="st " data-f="3" data-t="3" data-delay="1.2"><text x="34" y="163.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    state: enabled</text></g><g class="st " data-f="3" data-t="3" data-delay="0.5"><rect class="" x="510" y="60" width="470" height="139" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.7"><text x="524" y="85.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: Moving eth0 to external</text></g><g class="st " data-f="3" data-t="3" data-delay="0.95"><text x="524" y="105" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  ansible.posix.firewalld:</text></g><g class="st " data-f="3" data-t="3" data-delay="1.2"><text x="524" y="124.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    zone: external</text></g><g class="st " data-f="3" data-t="3" data-delay="1.45"><text x="524" y="144" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    interface: eth0</text></g><g class="st " data-f="3" data-t="3" data-delay="1.7"><text x="524" y="163.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    permanent: true</text></g><g class="st " data-f="3" data-t="3" data-delay="1.95"><text x="524" y="183" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    state: enabled</text></g><g class="st " data-f="3" data-t="3" data-delay="1.2"><rect class="frame" x="30" y="258" width="440" height="44" rx="22" fill="#17291A" stroke="var(--green)" stroke-width="2"/><text x="250" y="284.7" font-size="13" fill="#CDEBCD" text-anchor="middle" font-weight="700">apre la porta 8080/tcp, subito e al boot</text><rect class="frame" x="530" y="258" width="440" height="44" rx="22" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="750" y="285" font-size="14" fill="#CFE4FF" text-anchor="middle" font-weight="700">eth0 passa alla zona external</text></g></g>
+<g class="scene" data-scene="5"><g class="st " data-f="1" data-t="1" data-delay="0"><rect class="" x="20" y="50" width="420" height="80.5" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="1" data-t="1" data-delay="0.2"><text x="34" y="75.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- ansible.builtin.debug:</text></g><g class="st " data-f="1" data-t="1" data-delay="0.45"><text x="34" y="95" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    var: ansible_facts['interfaces']</text></g><g class="st " data-f="1" data-t="1" data-delay="0.7"><text x="34" y="114.5" font-size="13" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve"># ["eth2", "eth1", "eth0", "lo"]</text></g><g class="st " data-f="1" data-t="1" data-delay="0.6"><rect class="frame" x="480" y="70" width="490" height="250" rx="12" fill="#14171B" stroke="var(--blue)" stroke-width="2"/><text x="495" y="98" font-size="13" fill="#7FB6FF" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">ansible_facts['eth0']</text><text x="510" y="130" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">active · device · type · mtu</text><text x="510" y="158" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">macaddress</text><text x="510" y="186" font-size="13" fill="#8FE08F" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">ipv4: address · netmask · network</text><text x="530" y="212" font-size="13" fill="#8FE08F" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">broadcast · prefix</text><text x="510" y="240" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">ipv6</text></g><g class="st " data-f="1" data-t="1" data-delay="1.4"><rect class="frame" x="120" y="380" width="760" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="500" y="405" font-size="14" fill="#CFE4FF" text-anchor="middle" font-weight="700">debug var: sul fact dell'interfaccia</text></g><g class="st " data-f="2" data-t="2" data-delay="0.0"><rect class="frame" x="35" y="41" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="64" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">dns</text><text x="280" y="66" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">DNS server e search domain</text></g><g class="st " data-f="2" data-t="2" data-delay="0.2"><rect class="frame" x="35" y="93" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="116" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">domain</text><text x="280" y="118" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">sottodominio</text></g><g class="st " data-f="2" data-t="2" data-delay="0.4"><rect class="frame" x="35" y="145" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="168" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">all_ipv4_addresses</text><text x="280" y="170" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">tutti gli IPv4</text></g><g class="st " data-f="2" data-t="2" data-delay="0.6000000000000001"><rect class="frame" x="35" y="197" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="220" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">all_ipv6_addresses</text><text x="280" y="222" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">tutti gli IPv6</text></g><g class="st " data-f="2" data-t="2" data-delay="0.8"><rect class="frame" x="35" y="249" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="272" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">fqdn</text><text x="280" y="274" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">FQDN</text></g><g class="st " data-f="2" data-t="2" data-delay="1.0"><rect class="frame" x="35" y="301" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="324" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">hostname</text><text x="280" y="326" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">prima del primo punto</text></g><g class="st " data-f="2" data-t="2" data-delay="1.2000000000000002"><rect class="frame" x="35" y="353" width="230" height="38" rx="19" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="150" y="376" font-size="11" fill="#CFE4FF" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">nodename</text><text x="280" y="378" font-size="13" fill="var(--fg)" text-anchor="start" font-weight="600">come riportato dal sistema</text></g><g class="st " data-f="2" data-t="2" data-delay="1.6"><rect class="frame" x="545" y="61" width="230" height="38" rx="19" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="660" y="84" font-size="11" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">inventory_hostname</text><text x="660" y="122" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">nome nell'inventory, non per forza l'FQDN</text></g><g class="st " data-f="2" data-t="2" data-delay="1.9000000000000001"><rect class="frame" x="545" y="131" width="230" height="38" rx="19" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="660" y="154" font-size="11" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ansible_host</text><text x="660" y="192" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">IP o FQDN di connessione</text></g><g class="st " data-f="2" data-t="2" data-delay="2.2"><rect class="frame" x="545" y="201" width="230" height="38" rx="19" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="660" y="224" font-size="11" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ansible_connection</text><text x="660" y="262" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">plug-in: ssh (default), local</text></g><g class="st " data-f="2" data-t="2" data-delay="2.5"><rect class="frame" x="545" y="271" width="230" height="38" rx="19" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="660" y="294" font-size="11" fill="#FFD9A0" text-anchor="middle" font-weight="700" class="mono" xml:space="preserve">ansible_port</text><text x="660" y="332" font-size="11" fill="var(--grey)" text-anchor="middle" font-weight="600">porta: 22 per ssh</text></g><g class="st " data-f="3" data-t="3" data-delay="0"><rect class="" x="20" y="50" width="470" height="130" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.2"><text x="34" y="74" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve"># networking.yml</text></g><g class="st " data-f="3" data-t="3" data-delay="0.45"><text x="34" y="92" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">- name: NIC Configuration</text></g><g class="st " data-f="3" data-t="3" data-delay="0.7"><text x="34" y="110" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  hosts: webservers</text></g><g class="st " data-f="3" data-t="3" data-delay="0.95"><text x="34" y="128" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  tasks:</text></g><g class="st " data-f="3" data-t="3" data-delay="1.2"><text x="34" y="146" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    <tspan class="cm-arg">- </tspan><tspan class="cm-arg">ansible.builtin.include_role:</tspan></text></g><g class="st " data-f="3" data-t="3" data-delay="1.45"><text x="34" y="164" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">        name: redhat.rhel_system_roles.network</text></g><g class="st " data-f="3" data-t="3" data-delay="0.6"><rect class="" x="510" y="50" width="470" height="166" rx="12" fill="var(--code)" stroke="var(--line)" stroke-width="1.5"/></g><g class="st " data-f="3" data-t="3" data-delay="0.8"><text x="524" y="74" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve"># group_vars/webservers/vars.yml</text></g><g class="st " data-f="3" data-t="3" data-delay="1.05"><text x="524" y="92" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">network_connections:</text></g><g class="st " data-f="3" data-t="3" data-delay="1.3"><text x="524" y="110" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">  <tspan class="cm-arg">- </tspan><tspan class="cm-arg">name: </tspan><tspan class="cm-arg">ens4</tspan></text></g><g class="st " data-f="3" data-t="3" data-delay="1.55"><text x="524" y="128" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    type: ethernet</text></g><g class="st " data-f="3" data-t="3" data-delay="1.8"><text x="524" y="146" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    ip:</text></g><g class="st " data-f="3" data-t="3" data-delay="2.05"><text x="524" y="164" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">      address:</text></g><g class="st " data-f="3" data-t="3" data-delay="2.3"><text x="524" y="182" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">        <tspan class="cm-arg">- </tspan><tspan class="cm-arg">192.168.0.12/24</tspan></text></g><g class="st " data-f="3" data-t="3" data-delay="2.55"><text x="524" y="200" font-size="12" fill="#ECEFF3" text-anchor="start" font-weight="600" class="mono" xml:space="preserve">    state: up</text></g><g class="st " data-f="3" data-t="3" data-delay="1.4"><image class="ic" data-i="warn" x="79.3" y="302" width="61.4" height="56"/><rect class="frame" x="180" y="305" width="760" height="50" rx="25" fill="#2D2411" stroke="var(--amber)" stroke-width="2"/><text x="560" y="334.7" font-size="13" fill="#FFD9A0" text-anchor="middle" font-weight="700">gli appunti parlano di «identificata dal MAC», ma il codice usa solo name: ens4</text></g><g class="st " data-f="3" data-t="3" data-delay="2.0"><rect class="frame" x="120" y="390" width="760" height="40" rx="20" fill="#14304A" stroke="var(--blue)" stroke-width="2"/><text x="500" y="414.3" font-size="12" fill="#CFE4FF" text-anchor="middle" font-weight="700">verifica: ad hoc con debug non ha facts: usa -m setup, o un playbook con gather_facts</text></g></g>
+</svg>
+  </div>
+  <p class="rot">↻ gira il telefono in orizzontale per vedere meglio lo schema</p>
+  <p class="cap" id="cap" aria-live="polite"></p>
+  <div class="ctrl">
+    <button class="btn" id="prev" type="button" aria-label="Passo precedente">◀ Indietro</button>
+    <div class="steps" id="steps" aria-hidden="true"></div>
+    <button class="btn primary" id="next" type="button" aria-label="Passo successivo">Avanti ▶</button>
+    <button class="btn" id="auto" type="button" aria-pressed="true">Pausa</button>
+  </div>
+  <nav class="scenes" id="scenes" aria-label="Scene"></nav>
+  <footer>AU294 · cap. 8 · 8.11 (appunti Obsidian + manuale 2.5). Scenario dei 30 server bare-metal e indirizzi (172.25.250.x, 192.168.0.12/24) = esempi degli appunti. Correzioni agli appunti: (1) l'esercizio dice «identificata dal suo MAC address» ma il codice usa solo name: ens4; (2) il controllo finale con ansible … -m debug in ad hoc non raccoglie i facts (serve -m setup o un playbook con gather_facts). Dagli appunti: redhat.rhel_system_roles.network (network_provider nm, network_connections), ansible.builtin.hostname, ansible.posix.firewalld, facts di rete, ansible_host/ansible_connection/ansible_port.
+    <span class="hint"> · <kbd>←</kbd> <kbd>→</kbd> per i passi</span></footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var META = [{"title": "Il role network", "caps": ["Scenario: 30 server bare-metal appena installati: IP statici, hostname, firewall, DNS: collegarsi uno per uno significa errori di battitura e ore", "Due variabili: network_provider (su RHEL 10 sempre nm) e network_connections, la lista delle connessioni", "Opzioni di ogni connessione e del blocco ip", "Varianti: DHCP e SLAAC, interfaccia giù, profilo rimosso"]}, {"title": "Playbook e group_vars", "caps": ["Il playbook include solo il role; la configurazione sta in group_vars", "Stesso playbook, configurazioni diverse per gruppi diversi: separi la configurazione dal codice"]}, {"title": "Hostname e /etc/hosts", "caps": ["ansible.builtin.hostname imposta il nome restituito da hostname e scritto in /etc/hostname", "Non aggiorna /etc/hosts: se il nome deve risolvere in locale, serve un lineinfile a parte"]}, {"title": "ansible.posix.firewalld", "caps": ["Più affidabile e idempotente di command con firewall-cmd; service, port, zone, interface, rich_rule, source", "permanent salva la regola per il reboot, immediate la applica subito: per averle entrambe servono tutte e due", "Una porta specifica, e un'interfaccia in una zona"]}, {"title": "Facts di rete, variabili di connessione, esercizio", "caps": ["interfaces elenca le interfacce; il fact di un'interfaccia dà active, device, ipv4, ipv6, MAC, MTU, tipo", "Altri facts utili e le variabili che personalizzano la connessione", "L'esercizio del lab: ens4 su tutti i webserver con 192.168.0.12/24"]}];
+  var ICONS = {"warn": "data:image/png;base64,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", "srv": "data:image/png;base64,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", "rh": "data:image/png;base64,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"};
+  var RM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var svg = document.getElementById("svg");
+  Array.prototype.forEach.call(svg.querySelectorAll("image[data-i]"), function(im){
+    var u = ICONS[im.getAttribute("data-i")];
+    if (u) { im.setAttribute("href", u); }
+  });
+  var scenes = Array.prototype.slice.call(svg.querySelectorAll(".scene"));
+  var N = scenes.length;
+  var sc = 1, st = 1, auto = false, timer = null;
+
+  function inr(spec, n){
+    if (!spec) return false;
+    return spec.split(",").some(function(p){
+      p = p.trim(); if (!p) return false;
+      if (p.indexOf("-") >= 0){
+        var a = p.split("-"); var lo = +a[0]; var hi = a[1] === "" ? 999 : +a[1];
+        return n >= lo && n <= hi;
+      }
+      return n === +p;
+    });
+  }
+  function posAt(spec, n){
+    var best = null;
+    spec.split(";").forEach(function(p){
+      var kv = p.split(":"); if (+kv[0] <= n) best = kv[1];
+    });
+    if (!best) best = spec.split(";")[0].split(":")[1];
+    var xy = best.split(","); return "translate(" + xy[0] + "px," + xy[1] + "px)";
+  }
+  function trip(el){
+    var parts = el.getAttribute("data-trip").split(">");
+    var a = parts[0].split(","), b = parts[1].split(",");
+    var ta = "translate(" + a[0] + "px," + a[1] + "px)", tb = "translate(" + b[0] + "px," + b[1] + "px)";
+    if (RM){ el.style.transform = tb; return; }
+    var d = el.getAttribute("data-delay") || "0";
+    el.style.transition = "none"; el.style.transform = ta;
+    void el.getBoundingClientRect();
+    el.style.transition = ""; el.style.transitionDelay = d + "s";
+    el.style.transform = tb;
+    if (el.classList.contains("vanish")) el._vt = setTimeout(function(){ el.style.opacity = "0"; }, (1.15 + (+d)) * 1000);
+  }
+  function count(el, run, on){
+    var ab = el.getAttribute("data-count").split(">"), a = +ab[0], b = +ab[1];
+    var tx = el.querySelector("text.cnt"), suf = el.getAttribute("data-suf") || "";
+    function show(v){ tx.textContent = Math.round(v).toLocaleString("it-IT") + suf; }
+    if (el._ct) { clearInterval(el._ct); el._ct = null; }
+    if (!run || RM) { show(on ? b : a); return; }
+    var t0 = null, d = (+(el.getAttribute("data-delay") || 0)) * 1000, dur = 1800;
+    show(a);
+    var start = Date.now() + d;
+    el._ct = setInterval(function(){
+      var k = (Date.now() - start) / dur; if (k < 0) return;
+      if (k >= 1) { show(b); clearInterval(el._ct); el._ct = null; return; }
+      show(a + (b - a) * (1 - Math.pow(1 - k, 3)));
+    }, 40);
+  }
+  function apply(n, prevN){
+    var s = scenes[sc - 1];
+    Array.prototype.forEach.call(s.querySelectorAll(".st"), function(el){
+      var f = +el.getAttribute("data-f"), t = +el.getAttribute("data-t");
+      if (el._vt) { clearTimeout(el._vt); el._vt = null; }
+      if (el.classList.contains("vanish")) el.style.opacity = "";
+      var on = n >= f && n <= t;
+      var was = el.classList.contains("on");
+      el.classList.toggle("on", on); el.classList.toggle("off", !on);
+      var d = el.getAttribute("data-delay");
+      el.style.transitionDelay = (on && d && !was) ? d + "s" : "0s";
+      el.classList.toggle("hl", on && inr(el.getAttribute("data-hl"), n));
+      el.classList.toggle("dim", on && inr(el.getAttribute("data-dim"), n));
+      var p = el.getAttribute("data-pos");
+      if (p) el.style.transform = posAt(p, n);
+      if (el.hasAttribute("data-count")) count(el, on && n === f && n !== prevN, on);
+      if (el.hasAttribute("data-trip")){
+        if (on && n === f && n !== prevN) trip(el);
+        else if (!on) { /* resta nascosto */ }
+      }
+    });
+    Array.prototype.forEach.call(s.querySelectorAll("[data-on]"), function(el){
+      el.classList.toggle("is-on", inr(el.getAttribute("data-on"), n));
+    });
+  }
+  function nsteps(i){ return META[i - 1].caps.length; }
+  var capEl = document.getElementById("cap");
+  function setCap(txt){
+    if (RM){ capEl.textContent = txt; return; }
+    capEl.classList.add("fade");
+    setTimeout(function(){ capEl.textContent = txt; capEl.classList.remove("fade"); }, 180);
+  }
+  function ui(){
+    document.getElementById("snum").textContent = sc;
+    document.getElementById("stitle").textContent = META[sc - 1].title;
+    setCap(META[sc - 1].caps[st - 1]);
+    var sh = document.getElementById("steps"); sh.innerHTML = "";
+    for (var i = 1; i <= nsteps(sc); i++){
+      var b = document.createElement("i");
+      if (i < st) b.className = "done"; else if (i === st) b.className = "cur";
+      sh.appendChild(b);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".sdot"), function(b, i){
+      if (i + 1 === sc) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    var ab = document.getElementById("auto");
+    ab.textContent = auto ? "Pausa" : "▶ Auto";
+    ab.setAttribute("aria-pressed", auto ? "true" : "false");
+    try { history.replaceState(null, "", "#" + sc + "." + st); } catch(e) {}
+  }
+  function go(newSc, newSt){
+    var changed = newSc !== sc || !scenes[newSc - 1].classList.contains("cur");
+    var prevSt = changed ? 0 : st;
+    sc = newSc; st = newSt;
+    if (changed){
+      scenes.forEach(function(s, i){ s.classList.toggle("cur", i === sc - 1); });
+      var s = scenes[sc - 1];
+      s.classList.add("notr"); apply(0, -1);
+      void s.getBoundingClientRect();
+      s.classList.remove("notr");
+      // posizioni iniziali senza animazione
+      apply(st, 0);
+    } else {
+      apply(st, prevSt);
+    }
+    ui(); schedule();
+  }
+  function next(){
+    if (st < nsteps(sc)) go(sc, st + 1);
+    else if (sc < N) go(sc + 1, 1);
+    else { auto = false; ui(); schedule(); }
+  }
+  function prev(){
+    if (st > 1) go(sc, st - 1);
+    else if (sc > 1) go(sc - 1, nsteps(sc - 1));
+  }
+  function schedule(){
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (!auto) return;
+    var last = st === nsteps(sc);
+    timer = setTimeout(next, last ? 4600 : 3400);
+  }
+  function stopAuto(){ auto = false; }
+  document.getElementById("next").addEventListener("click", function(){ stopAuto(); next(); });
+  document.getElementById("prev").addEventListener("click", function(){ stopAuto(); prev(); });
+  document.getElementById("auto").addEventListener("click", function(){
+    auto = !auto;
+    if (auto && sc === N && st === nsteps(N)) { go(1, 1); return; }
+    ui(); schedule();
+  });
+  var nav = document.getElementById("scenes");
+  META.forEach(function(m, i){
+    var b = document.createElement("button");
+    b.className = "sdot"; b.type = "button"; b.textContent = i + 1;
+    b.setAttribute("aria-label", "Scena " + (i + 1) + ": " + m.title);
+    b.title = m.title;
+    b.addEventListener("click", function(){ stopAuto(); go(i + 1, 1); });
+    nav.appendChild(b);
+  });
+  document.addEventListener("keydown", function(ev){
+    if (ev.target && /^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    if (ev.key === "ArrowRight" || ev.key === "PageDown"){ ev.preventDefault(); stopAuto(); next(); }
+    else if (ev.key === "ArrowLeft" || ev.key === "PageUp"){ ev.preventDefault(); stopAuto(); prev(); }
+    else if (ev.key === "Home"){ stopAuto(); go(1, 1); }
+  });
+  function fromHash(){
+    var m = /^#(\d+)(?:\.(\d+))?$/.exec(location.hash || "");
+    if (!m) return null;
+    var s = Math.min(Math.max(+m[1], 1), N);
+    var p = m[2] ? Math.min(Math.max(+m[2], 1), nsteps(s)) : 1;
+    return { s: s, p: p, explicit: !!m[2] };
+  }
+  var h = fromHash();
+  if (h && h.explicit) auto = false;
+  go(h ? h.s : 1, h ? h.p : 1);
+  window.addEventListener("hashchange", function(){
+    var x = fromHash(); if (!x) return;
+    if (x.s === sc && x.p === st) return;
+    stopAuto(); go(x.s, x.p);
+  });
+})();
+</script>
+
+<script>/*vita-schemi-js*/(function(){try{
+ if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+ var P = document.querySelectorAll("#svg .ar:not(.dsh) path.ln");
+ Array.prototype.forEach.call(P, function(p){
+  var L = p.getTotalLength(); if (!(L > 24)) return;
+  var c = p.cloneNode(false); c.setAttribute("class","flow"); c.removeAttribute("pathLength");
+  var gap = 30, dot = 0.1;
+  c.setAttribute("stroke","#fff"); c.setAttribute("stroke-width","5.5"); c.setAttribute("stroke-linecap","round");
+  c.setAttribute("stroke-dasharray", dot + " " + gap);
+  c.style.setProperty("--vper", "-" + (gap + dot) + "px");
+  p.parentNode.insertBefore(c, p.nextSibling);
+ });
+}catch(e){}})();</script>
+<script>/*miniature-schemi-js*/(function(){try{
+ var svg = document.getElementById("svg"), stage = document.querySelector(".stage");
+ var snum = document.getElementById("snum"), nav = document.getElementById("scenes");
+ if (!svg || !stage || !snum) return;
+ var scenes = Array.prototype.slice.call(svg.querySelectorAll(".scene")), N = scenes.length;
+ var ctrl = document.querySelector(".ctrl"); if (!ctrl) return;
+ function mk(cls){ var b = document.createElement("button"); b.type = "button"; b.className = "thumb " + cls; return b; }
+ var tp = mk("tp"), tn = mk("tn");
+ ctrl.insertBefore(tp, ctrl.firstChild); ctrl.appendChild(tn);
+ function posAt(spec, n){
+  var best = null;
+  spec.split(";").forEach(function(p){ var kv = p.split(":"); if (+kv[0] <= n) best = kv[1]; });
+  if (!best) best = spec.split(";")[0].split(":")[1];
+  var xy = best.split(","); return "translate(" + xy[0] + "px," + xy[1] + "px)" + (xy[2] ? " scale(" + xy[2] + ")" : "");
+ }
+ function inr(spec, n){
+  if (!spec) return false;
+  return spec.split(",").some(function(p){
+   p = p.trim(); if (!p) return false;
+   if (p.indexOf("-") >= 0){ var a = p.split("-"); return n >= +a[0] && n <= (a[1] === "" ? 999 : +a[1]); }
+   return n === +p;
+  });
+ }
+ var cache = {};
+ function snap(i){
+  if (cache[i]) return cache[i];
+  var c = svg.cloneNode(true); c.removeAttribute("id"); c.removeAttribute("role"); c.removeAttribute("aria-labelledby");
+  c.setAttribute("aria-hidden", "true");
+  var cs = c.querySelectorAll(".scene");
+  Array.prototype.forEach.call(cs, function(s, k){ if (k !== i) s.parentNode.removeChild(s); });
+  var s = cs[i]; s.classList.add("cur"); s.classList.add("notr");
+  var els = s.querySelectorAll(".st"), n = 1;
+  Array.prototype.forEach.call(els, function(e){ n = Math.max(n, +e.getAttribute("data-f") || 1); });
+  Array.prototype.forEach.call(els, function(el){
+   var f = +el.getAttribute("data-f"), t = +el.getAttribute("data-t"), on = n >= f && n <= t;
+   el.classList.toggle("on", on); el.classList.toggle("off", !on);
+   el.classList.remove("hl"); el.classList.toggle("dim", on && inr(el.getAttribute("data-dim"), n));
+   var p = el.getAttribute("data-pos"); if (p) el.style.transform = posAt(p, n);
+   var tr = el.getAttribute("data-trip");
+   if (tr){ var b = tr.split(">")[1].split(","); el.style.transform = "translate(" + b[0] + "px," + b[1] + "px)";
+    if (el.classList.contains("vanish")) el.style.opacity = "0"; }
+   if (el.hasAttribute("data-count")){
+    var tx = el.querySelector("text.cnt"), v = +el.getAttribute("data-count").split(">")[1];
+    if (tx) tx.textContent = Math.round(on ? v : +el.getAttribute("data-count").split(">")[0]).toLocaleString("it-IT") + (el.getAttribute("data-suf") || "");
+   }
+  });
+  Array.prototype.forEach.call(s.querySelectorAll("[data-on]"), function(el){
+   el.classList.toggle("is-on", inr(el.getAttribute("data-on"), n));
+  });
+  Array.prototype.forEach.call(c.querySelectorAll("[id]"), function(e){ if (e.tagName !== "marker" && e.tagName !== "clipPath" && !/^(linearGradient|radialGradient|filter|mask|pattern)$/.test(e.tagName)) e.removeAttribute("id"); });
+  return (cache[i] = c);
+ }
+ function title(i){
+  var d = nav && nav.querySelectorAll(".sdot")[i];
+  return d ? (d.title || "") : "";
+ }
+ function fill(b, i, pre){
+  b.innerHTML = "";
+  if (i < 0 || i >= N){ b.hidden = true; b.tabIndex = -1; return; }
+  b.hidden = false; b.tabIndex = 0;
+  var tv = document.createElement("span"); tv.className = "tv"; tv.appendChild(snap(i).cloneNode(true));
+  b.appendChild(tv); b.title = pre + (i + 1) + " · " + title(i);
+  b.setAttribute("aria-label", "Vai alla scena " + (i + 1) + ": " + title(i));
+  b.onclick = function(){ location.hash = "#" + (i + 1) + ".1"; };
+ }
+ var last = 0;
+ function upd(){
+  var c = parseInt(snum.textContent, 10); if (!c || c === last) return; last = c;
+  fill(tp, c - 2, "‹ "); fill(tn, c, "› ");
+ }
+ new MutationObserver(upd).observe(snum, {childList: true, characterData: true, subtree: true});
+ upd();
+}catch(e){}})();</script>
+</body></html>
