@@ -1,5 +1,10 @@
-# AU294 — mappe e schemi animati
+# AU294 — mappa e schemi animati
 
-Repository per le mappe interattive e gli schemi animati (HTML) del corso **AU294**.
+Materiale visuale (solo HTML) del corso **AU294 · Red Hat Enterprise Linux Automation with Ansible**.
 
-Al momento vuota: il materiale verrà aggiunto qui. Solo file HTML, nessun manuale o materiale ufficiale Red Hat.
+- `Mappa/ansible-mappa.html` — la mappa interattiva di tutto il corso (28 scene); le versioni `ansible-mappa-lezioneN.html` contengono i capitoli fino alla lezione N.
+- `Schemi_animati/` — 28 schemi animati, uno per argomento (capitoli 1–9); ogni schema ha il pulsante «Mappa del corso» e ogni scena della mappa il pulsante «Schema animato».
+
+GitHub Pages: https://federicovolpe.github.io/au294-slide/
+
+Solo file HTML, nessun manuale o materiale ufficiale Red Hat.
