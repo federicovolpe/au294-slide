@@ -8,3 +8,7 @@ Materiale visuale (solo HTML) del corso **AU294 · Red Hat Enterprise Linux Auto
 GitHub Pages: https://federicovolpe.github.io/au294-slide/
 
 Solo file HTML, nessun manuale o materiale ufficiale Red Hat.
+
+## Licenza
+
+© 2026 Federico Volpe — [CC BY-NC-ND 4.0](LICENSE). Uso didattico personale; vietate ridistribuzione, modifica e uso commerciale. Marchi e contenuti di terze parti restano dei rispettivi proprietari.
